@@ -30,13 +30,28 @@ jobs:
         env:
           INGEST_URL: ${{ secrets.INGEST_URL }}
           INGEST_TOKEN: ${{ secrets.INGEST_TOKEN }}
-        run: python lectura.py
+        run: |
+          if [ -z "$INGEST_URL" ] || [ -z "$INGEST_TOKEN" ]; then
+            echo "::error::INGEST_URL and INGEST_TOKEN must be configured repository secrets"
+            exit 1
+          fi
+          case "$INGEST_URL" in
+            */api/ingest) ;;
+            *)
+              echo "::error::INGEST_URL must end in /api/ingest"
+              exit 1
+              ;;
+          esac
+          python lectura.py
 
       - name: Healthcheck — today's reading exists
         if: success()
+        env:
+          INGEST_URL: ${{ secrets.INGEST_URL }}
         run: |
           echo "Checking API health after ingestion..."
-          RESP=$(curl -sf "${{ secrets.INGEST_URL%/api/ingest }}/api/v1/readings/today" || true)
+          API_BASE="${INGEST_URL%/api/ingest}"
+          RESP=$(curl --fail --silent --show-error "$API_BASE/api/v1/readings/today?per_page=1")
           if [ -z "$RESP" ]; then
             echo "::error::Healthcheck failed: API did not respond"
             exit 1
