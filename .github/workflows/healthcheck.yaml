@@ -42,16 +42,18 @@ jobs:
       - name: Check API Worker — image endpoint
         run: |
           BASE="https://dreading-api-worker.nativerse.workers.dev"
-          DATE=$(date -u +%Y-%m-%d)
-          HTTP_CODE=$(curl -so /dev/null -w "%{http_code}" "$BASE/images/$DATE.png" || echo "000")
-          if [ "$HTTP_CODE" = "404" ]; then
-            echo "⚠️ No image for today ($DATE) — non-fatal"
-          elif [ "$HTTP_CODE" = "200" ]; then
-            echo "✅ Image exists: /images/$DATE.png"
-          else
-            echo "::error::Image endpoint returned $HTTP_CODE"
+          READING=$(curl --fail --silent --show-error "$BASE/api/v1/readings/last")
+          IMAGE_KEY=$(echo "$READING" | python3 -c "import re,sys,json; image=json.load(sys.stdin).get('image_url') or ''; match=re.fullmatch(r'https://dreading-api-worker\\.nativerse\\.workers\\.dev/images/(\\d{4}-\\d{2}-\\d{2}\\.png)', image); print(match.group(1) if match else '')")
+          if [ -z "$IMAGE_KEY" ]; then
+            echo "::error::Latest reading has no valid generated image URL"
             exit 1
           fi
+          HTTP_CODE=$(curl --silent --output /dev/null --write-out "%{http_code}" "$BASE/images/$IMAGE_KEY")
+          if [ "$HTTP_CODE" != "200" ]; then
+            echo "::error::Image URL returned HTTP $HTTP_CODE"
+            exit 1
+          fi
+          echo "✅ Latest reading image: HTTP $HTTP_CODE"
 
       - name: Check PWA
         run: |
@@ -64,7 +66,7 @@ jobs:
 
       - name: Check Bot — dry run
         run: |
-          RESP=$(curl -sf "https://dreading-bot-tg.*.workers.dev/run?dry=1" || true)
+          RESP=$(curl --fail --silent --show-error "https://dreading-bot-tg.nativerse.workers.dev/run?dry=1")
           if [ -z "$RESP" ]; then
             echo "::error::Bot dry-run did not respond"
             exit 1
